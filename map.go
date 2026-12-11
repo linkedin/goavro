@@ -62,7 +62,7 @@ func makeMapCodec(st map[string]*Codec, namespace string, schemaMap map[string]i
 			// necessary, many encoders will encode all items in a single block.
 			// We can optimize amount of RAM allocated by runtime for the array
 			// by initializing the array for that number of items.
-			mapValues := make(map[string]interface{}, blockCount)
+			mapValues := make(map[string]interface{}, preallocCount(blockCount, len(buf)))
 
 			for blockCount != 0 {
 				// Decode `blockCount` datum values from buffer
