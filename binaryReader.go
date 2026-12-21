@@ -37,7 +37,7 @@ func bytesBinaryReader(ior io.Reader) ([]byte, error) {
 }
 
 // longBinaryReader reads bytes from io.Reader until has complete long value, or
-// read error.
+// read error. Only EOF before the first byte denotes a clean block boundary.
 func longBinaryReader(ior io.Reader) (int64, error) {
 	var value uint64
 	var shift uint
@@ -52,7 +52,10 @@ func longBinaryReader(ior io.Reader) (int64, error) {
 	if byteReader, ok := ior.(io.ByteReader); ok {
 		for {
 			if b, err = byteReader.ReadByte(); err != nil {
-				return 0, err // NOTE: must send back unaltered error to detect io.EOF
+				if err == io.EOF && shift != 0 {
+					return 0, io.ErrUnexpectedEOF
+				}
+				return 0, err
 			}
 			value |= uint64(b&intMask) << shift
 			if b&intFlag == 0 {
@@ -66,8 +69,11 @@ func longBinaryReader(ior io.Reader) (int64, error) {
 	// byte slice with a single byte, and read each byte into the slice.
 	buf := make([]byte, 1)
 	for {
-		if _, err = ior.Read(buf); err != nil {
-			return 0, err // NOTE: must send back unaltered error to detect io.EOF
+		if _, err = io.ReadFull(ior, buf); err != nil {
+			if err == io.EOF && shift != 0 {
+				return 0, io.ErrUnexpectedEOF
+			}
+			return 0, err
 		}
 		b = buf[0]
 		value |= uint64(b&intMask) << shift

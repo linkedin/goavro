@@ -295,3 +295,51 @@ func TestOCFWriterAppendSomeItemsToSomeItems(t *testing.T) {
 		t.Errorf("GOT: %v; WANT: %v", actual, expected)
 	}
 }
+
+func TestOCFTruncatedBlockCount(t *testing.T) {
+	var buf bytes.Buffer
+	w, err := NewOCFWriter(OCFConfig{W: &buf, Schema: `"long"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Append([]int64{42}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The next block count starts but its terminating byte never arrives.
+	buf.WriteByte(0x80)
+	for _, input := range []io.Reader{
+		bytes.NewReader(buf.Bytes()),
+		struct{ io.Reader }{bytes.NewReader(buf.Bytes())},
+	} {
+		r, err := NewOCFReader(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Scan() {
+			t.Fatal("missing first block", r.Err())
+		}
+		if v, err := r.Read(); err != nil || v != int64(42) {
+			t.Fatalf("first record: %v, %v", v, err)
+		}
+		if r.Scan() {
+			t.Fatal("unexpected second block")
+		}
+		ensureError(t, r.Err(), "block count", "unexpected EOF")
+	}
+
+	// Appending would turn the next block's count into part of the torn count.
+	f, err := os.CreateTemp(t.TempDir(), "truncated-count-*.avro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	_, err = NewOCFWriter(OCFConfig{W: f})
+	ensureError(t, err, "block count", "unexpected EOF")
+}
